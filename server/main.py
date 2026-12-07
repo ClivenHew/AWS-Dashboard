@@ -39,11 +39,24 @@ def log(level: str, source: str, message: str) -> None:
 
 
 # ---------------------------------------------------------------- devices
-# No drivers are wired in yet. Set these to instances of the classes in
-# devices/base.py once they exist; until then every panel shows "not connected".
+# Devices without a driver stay None and their panels show "not connected".
 quadruped: QuadrupedDevice | None = None
 s9: TotalStationDevice | None = None
 rosmaster: RosmasterDevice | None = None
+
+# ROSMASTER A1: rosbridge on its Jetson, reached over Tailscale (see "ROSMaster A1/README.md").
+# Set ROSMASTER_HOST=off to disable, or to another address/name to point elsewhere.
+ROSMASTER_HOST = os.environ.get("ROSMASTER_HOST", "100.104.187.39")
+ROSMASTER_PORT = int(os.environ.get("ROSMASTER_PORT", "9090"))
+if ROSMASTER_HOST.lower() != "off":
+    from .devices.rosmaster_driver import RosmasterBridge
+
+    rosmaster = RosmasterBridge(ROSMASTER_HOST, ROSMASTER_PORT)
+
+
+def _online(snap: dict[str, Any]) -> dict[str, Any] | None:
+    # A driver that can't reach its device reports online=False; the UI shows that as "not connected".
+    return snap if snap.get("online", True) else None
 
 
 def state() -> dict[str, Any]:
@@ -51,13 +64,15 @@ def state() -> dict[str, Any]:
         "t": time.time(),
         "quadruped": quadruped.snapshot() if quadruped else None,
         "s9": s9.snapshot() if s9 else None,
-        "rosmaster": rosmaster.snapshot() if rosmaster else None,
+        "rosmaster": _online(rosmaster.snapshot()) if rosmaster else None,
     }
 
 
 @contextlib.asynccontextmanager
 async def lifespan(_: FastAPI):
-    log("info", "system", "Dashboard backend started (no devices connected)")
+    log("info", "system", "Dashboard backend started")
+    if rosmaster is not None:
+        log("info", "rosmaster", f"Connecting to rosbridge at {ROSMASTER_HOST}:{ROSMASTER_PORT} over Tailscale")
     yield
 
 

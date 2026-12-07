@@ -1,0 +1,15 @@
+# Copy to /etc/systemd/system/rosbridge.service on the Jetson (needs sudo).
+# Then: sudo systemctl daemon-reload && sudo systemctl enable --now rosbridge
+[Unit]
+Description=rosbridge WebSocket for the dashboard (port 9090, Tailscale only)
+After=network-online.target tailscaled.service ackman.service
+Wants=network-online.target
+
+[Service]
+User=jetson
+ExecStart=/home/jetson/start_rosbridge.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
