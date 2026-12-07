@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Cantilever Field Ops</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23f08a24'/%3E%3Cpath d='M4 20h24M9 20v6M23 20v6M6 20l10-9 10 9' stroke='%23111' stroke-width='3' fill='none'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div class="app">
+  <!-- ============ Sidebar ============ -->
+  <aside class="sidebar">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" class="brand-mark"><rect width="32" height="32" rx="7"/><path d="M4 20h24M9 20v6M23 20v6M6 20l10-9 10 9"/></svg>
+      <div><div class="brand-name">Cantilever Field Ops</div><div class="brand-sub">Geometry control</div></div>
+    </div>
+
+    <nav>
+      <a class="nav-item" href="#/overview" data-route="overview"><span class="ico">▦</span>System overview</a>
+      <div class="nav-label">Devices</div>
+      <a class="nav-item" href="#/quadruped" data-route="quadruped"><span class="dot" id="nav-quad-dot"></span>Unitree AS2 quadruped</a>
+      <a class="nav-item" href="#/total-station" data-route="total-station"><span class="dot" id="nav-s9-dot"></span>S9 HP total station</a>
+      <a class="nav-item" href="#/rosmaster" data-route="rosmaster"><span class="dot" id="nav-rm-dot"></span>ROSMASTER A1</a>
+      <div class="nav-label">Records</div>
+      <a class="nav-item" href="#" data-open="measurements"><span class="ico">⌖</span>Measurements</a>
+      <a class="nav-item" href="#" data-open="audit"><span class="ico">☰</span>Audit log</a>
+    </nav>
+
+    <div class="sidebar-foot">
+      <div class="link-state"><span class="dot" id="ws-dot"></span><span id="ws-text">Connecting…</span></div>
+      <div class="build">BACKEND <span id="backend-host" class="mono">–</span></div>
+      <a href="#" id="logout" class="nav-item hidden"><span class="ico">⎋</span>Log out</a>
+    </div>
+  </aside>
+
+  <!-- ============ Main ============ -->
+  <main class="main">
+    <header class="topbar">
+      <div class="crumbs"><span>Dashboard</span><i>›</i><b id="crumb-page">–</b></div>
+      <div class="topbar-right"><span class="muted">RTT</span> <span id="rtt" class="mono">–</span><span class="sep"></span><span id="clock" class="mono">–</span></div>
+    </header>
+
+    <!-- =============================================================== PAGE 1: SYSTEM OVERVIEW -->
+    <section class="page" data-page="overview">
+      <div class="devicebar">
+        <b>System overview</b>
+        <span class="muted">Balanced cantilever geometry monitoring</span>
+        <span class="spacer"></span>
+        <span class="pill" id="ov-status-pill">–</span>
+        <button class="btn stop-all" id="ov-stop-all">⊗ Stop all</button>
+      </div>
+
+      <div class="grid ov-grid">
+        <section class="panel ov-card" data-card="quadruped">
+          <div class="panel-head"><span class="dot" id="ov-q-dot"></span><b>Unitree AS2</b><span class="muted sm">quadruped</span><span class="spacer"></span><a class="btn ghost sm" href="#/quadruped">Open ›</a></div>
+          <div class="kv pbody">
+            <span>Status</span><b id="ov-q-status">Not connected</b>
+            <span>Mode</span><b id="ov-q-mode">–</b>
+            <span>Battery</span><b class="mono" id="ov-q-batt">–</b>
+            <span>Pose</span><b class="mono" id="ov-q-pose">–</b>
+            <span>Heartbeat</span><b class="mono" id="ov-q-hb">–</b>
+          </div>
+        </section>
+
+        <section class="panel ov-card" data-card="total-station">
+          <div class="panel-head"><span class="dot" id="ov-s9-dot"></span><b>Trimble S9 HP</b><span class="muted sm">total station</span><span class="spacer"></span><a class="btn ghost sm" href="#/total-station">Open ›</a></div>
+          <div class="kv pbody">
+            <span>Status</span><b id="ov-s9-status">Not connected</b>
+            <span>Host / link</span><b id="ov-s9-link">–</b>
+            <span>HA / VA</span><b class="mono" id="ov-s9-angles">–</b>
+            <span>SD</span><b class="mono" id="ov-s9-sd">–</b>
+            <span>Search</span><b id="ov-s9-search">–</b>
+          </div>
+        </section>
+
+        <section class="panel ov-card" data-card="rosmaster">
+          <div class="panel-head"><span class="dot" id="ov-rm-dot"></span><b>ROSMASTER A1</b><span class="muted sm">rover</span><span class="spacer"></span><a class="btn ghost sm" href="#/rosmaster">Open ›</a></div>
+          <div class="kv pbody">
+            <span>Status</span><b id="ov-rm-status">Not connected</b>
+            <span>/driver_node</span><b id="ov-rm-node">–</b>
+            <span>Voltage</span><b class="mono" id="ov-rm-volt">–</b>
+            <span>Speed</span><b class="mono" id="ov-rm-speed">–</b>
+            <span>Tailscale</span><b class="mono">100.104.187.39</b>
+          </div>
+        </section>
+
+        <section class="panel ov-map">
+          <div class="panel-head"><span class="ico">◫</span><b>Site</b><span class="muted" id="ov-site-name">No map loaded</span><span class="spacer"></span>
+            <span class="legend-inline"><i class="dot q"></i>AS2 <i class="dot r"></i>A1 <i class="lg prism"></i>Prism</span></div>
+          <div class="map-wrap"><svg id="ov-map" preserveAspectRatio="xMidYMid meet"></svg></div>
+        </section>
+
+        <div class="col ov-side">
+          <section class="panel">
+            <div class="panel-head"><span class="ico">△</span><b>Latest resection</b><span class="spacer"></span><span class="muted sm" id="ov-rs-time">–</span></div>
+            <div class="kv pbody mono">
+              <span>TS X</span><b id="ov-rs-x">–</b>
+              <span>TS Y</span><b id="ov-rs-y">–</b>
+              <span>TS Z</span><b id="ov-rs-z">–</b>
+              <span>Measurements</span><b id="ov-meas-count">–</b>
+            </div>
+          </section>
+          <section class="panel grow-panel">
+            <div class="panel-head"><span class="ico">⚠</span><b>Alerts</b><span class="muted sm">all devices</span><span class="spacer"></span><button class="btn ghost sm" data-open="audit">Open log</button></div>
+            <div class="alerts" data-events="*" data-alerts><div class="muted pad">No alerts in the past 12 h.</div></div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- =============================================================== PAGE 2: QUADRUPED -->
+    <section class="page" data-page="quadruped">
+      <div class="devicebar">
+        <b>Unitree AS2</b>
+        <span class="muted">Quadruped</span>
+        <span class="muted">Jetson Orin NX dock</span>
+        <span class="spacer"></span>
+        <span class="pill" id="q-status-pill">–</span>
+      </div>
+
+      <div class="grid quad-grid">
+        <section class="panel map-panel">
+          <div class="panel-head">
+            <span class="ico">◫</span><b>Navigation map</b>
+            <span class="pill sm" id="q-loc-pill">–</span>
+            <span class="muted" id="q-site-name">–</span>
+            <span class="spacer"></span>
+            <button class="icon-btn" data-map="out" title="Zoom out">−</button>
+            <button class="icon-btn" data-map="in" title="Zoom in">+</button>
+            <button class="icon-btn" data-map="fit" title="Fit">⤢</button>
+            <button class="icon-btn" data-map="robot" title="Centre on robot">◎</button>
+          </div>
+          <div class="map-wrap">
+            <svg id="map" preserveAspectRatio="xMidYMid meet"></svg>
+            <div class="map-legend">
+              <span><i class="lg built"></i>Built segments</span>
+              <span><i class="lg planned"></i>Planned</span>
+              <span><i class="lg prism"></i>Prism</span>
+            </div>
+            <div class="map-pose mono" id="q-pose">pose: –</div>
+          </div>
+        </section>
+
+        <div class="bottom-row">
+          <section class="panel">
+            <div class="panel-head">
+              <span class="ico">∿</span><b>Telemetry</b>
+              <div class="tabs" data-tabs="qtel">
+                <button class="tab active" data-tab="rt">Realtime</button>
+                <button class="tab" data-tab="jet">Jetson</button>
+              </div>
+            </div>
+            <div class="tiles" data-pane="qtel:rt">
+              <div class="tile"><span class="t-ico">☰</span><div><div class="t-label">Status</div><div class="t-val" id="q-status">–</div></div></div>
+              <div class="tile"><span class="t-ico">◷</span><div><div class="t-label">Uptime</div><div class="t-val mono" id="q-uptime">–</div></div></div>
+              <div class="tile"><span class="t-ico">♥</span><div><div class="t-label">Heartbeat</div><div class="t-val mono" id="q-hb">–</div></div></div>
+              <div class="tile"><span class="t-ico">▮</span><div class="grow"><div class="t-label">Battery</div><div class="t-val mono" id="q-batt">–</div><div class="bar"><div id="q-batt-bar"></div></div></div></div>
+              <div class="tile"><span class="t-ico">🌡</span><div><div class="t-label">Temperature</div><div class="t-val mono" id="q-temp">–</div></div></div>
+              <div class="tile"><span class="t-ico">◔</span><div><div class="t-label">Speed</div><div class="t-val mono" id="q-speed">–</div></div></div>
+            </div>
+            <div class="tiles hidden" data-pane="qtel:jet">
+              <div class="tile"><div><div class="t-label">CPU</div><div class="t-val mono" id="q-cpu">–</div></div></div>
+              <div class="tile"><div><div class="t-label">GPU</div><div class="t-val mono" id="q-gpu">–</div></div></div>
+              <div class="tile"><div><div class="t-label">Memory</div><div class="t-val mono" id="q-mem">–</div></div></div>
+              <div class="tile"><div><div class="t-label">SoC temp</div><div class="t-val mono" id="q-soc">–</div></div></div>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head"><span class="ico">⚠</span><b>Alerts</b><span class="spacer"></span><button class="btn ghost sm" data-open="audit">Open log</button></div>
+            <div class="alerts" data-events="quadruped" data-alerts><div class="muted pad">No alerts in the past 12 h.</div></div>
+          </section>
+        </div>
+
+        <div class="right-col">
+          <section class="panel cams-panel">
+            <div class="panel-head"><span class="ico">▣</span><b>Camera feeds</b><span class="spacer"></span><span class="muted sm">Click to focus</span></div>
+            <div class="cams" data-cams="Front|Front wide|Rear|Payload"></div>
+          </section>
+
+          <section class="panel ops-panel">
+            <div class="panel-head"><span class="ico">⇄</span><b>Operations</b></div>
+            <div class="ops-state"><span class="pill sm" id="q-ops-mode">–</span><span class="muted" id="q-ops-mission">No mission running</span></div>
+            <div class="sec-label pad-x">Log</div>
+            <div class="ops-log" data-events="quadruped"></div>
+          </section>
+
+          <section class="panel ctrl-panel">
+            <div class="panel-head"><span class="ico">✥</span><b>Control</b><span class="spacer"></span><span class="muted sm">Mode: <span class="mono" id="q-ctrl-mode">–</span></span></div>
+            <div class="ctrl-body">
+              <button class="estop" id="q-estop"><span>⊗</span> E-STOP</button>
+              <div class="row">
+                <button class="btn grow toggle" id="q-teleop">Teleop</button>
+                <button class="btn grow" data-quad="go_home">⌂ Go Home</button>
+              </div>
+              <div class="teleop-pad hidden" id="q-pad">
+                <div class="pad-grid" data-pad="quadruped">
+                  <span></span><button data-v="w">▲</button><span></span>
+                  <button data-v="a">◀</button><button data-v="stop">■</button><button data-v="d">▶</button>
+                  <button data-v="q">⟲</button><button data-v="s">▼</button><button data-v="e">⟳</button>
+                </div>
+                <div class="muted sm">Keys: W/S forward/back, A/D strafe, Q/E turn. Release to stop.</div>
+              </div>
+              <div class="sec-label">Stance</div>
+              <div class="row">
+                <button class="btn grow choice" data-quad="stand" id="q-stand">↑ Stand</button>
+                <button class="btn grow choice" data-quad="sit" id="q-sit">↓ Sit</button>
+              </div>
+              <div class="sec-label">Docking</div>
+              <div class="row">
+                <button class="btn grow choice" data-quad="dock" id="q-dock">⤓ Dock</button>
+                <button class="btn grow choice" data-quad="undock" id="q-undock">⤒ Undock</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- =============================================================== PAGE 3: TOTAL STATION -->
+    <section class="page" data-page="total-station">
+      <div class="devicebar">
+        <b>Trimble S9 HP</b>
+        <span class="muted">Total station</span>
+        <span class="muted" id="s9-host-label">Host: –</span>
+        <span class="spacer"></span>
+        <span class="pill" id="s9-status-pill">–</span>
+      </div>
+
+      <div class="grid ts-grid">
+        <!-- column 1 -->
+        <div class="col">
+          <section class="panel">
+            <div class="panel-head"><span class="ico">⇌</span><b>Connection</b><span class="spacer"></span><span class="pill sm" id="s9-pill">–</span></div>
+            <div class="pbody">
+              <div class="sec-label first">Connected through</div>
+              <div class="seg" id="s9-host">
+                <button data-val="quadruped" class="on">Unitree AS2</button>
+                <button data-val="rosmaster">ROSMASTER A1</button>
+              </div>
+              <div class="sec-label">Link</div>
+              <div class="seg" id="s9-link">
+                <button data-val="bluetooth" class="on">Bluetooth</button>
+                <button data-val="rs232">RS232</button>
+              </div>
+              <div class="row top-gap">
+                <input id="s9-port" placeholder="/dev/rfcomm0" class="grow" spellcheck="false" title="Serial device on the host's Jetson" />
+                <span class="muted sm mono">115200</span>
+                <button class="btn accent" id="s9-connect">Connect</button>
+              </div>
+              <div class="row">
+                <button class="btn grow" data-s9="restart" title="Menu 999">Restart connection <span class="mn">999</span></button>
+                <button class="btn grow danger-outline" data-s9="close" title="Menu 1000">Close port <span class="mn">1000</span></button>
+              </div>
+              <div class="sec-label">Initialisation</div>
+              <ul class="steps" id="s9-init">
+                <li data-step="serial"><span class="dot"></span>Serial port open</li>
+                <li data-step="handshake"><span class="dot"></span>Handshake</li>
+                <li data-step="auth"><span class="dot"></span>Authentication</li>
+                <li data-step="challenge"><span class="dot"></span>Challenge / response</li>
+                <li data-step="init"><span class="dot"></span>Init commands (refractivity, collimation, power)</li>
+                <li data-step="stream"><span class="dot"></span>Background stream</li>
+              </ul>
+            </div>
+          </section>
+
+          <section class="panel grow-panel">
+            <div class="panel-head"><span class="ico">△</span><b>Resection</b><span class="mn">400</span><span class="spacer"></span><span class="muted sm">3-prism free station</span></div>
+            <div class="pbody">
+              <div class="row">
+                <label class="inl grow">Date<select id="rs-date" class="grow"><option value="">–</option></select></label>
+              </div>
+              <div class="row spread">
+                <label class="inl">OP<select id="rs-op" class="narrow"></select></label>
+                <label class="inl">XP<select id="rs-xp" class="narrow"></select></label>
+                <label class="inl">P3<select id="rs-p3" class="narrow"></select></label>
+              </div>
+              <div class="row"><button class="btn grow" data-s9="resection">Calculate total station coordinates</button></div>
+              <div class="kv sm" id="rs-settings">
+                <span>Passive PC</span><b class="mono" data-k="passive_pc">–</b>
+                <span>Active PC</span><b class="mono" data-k="active_pc">–</b>
+                <span>Temperature</span><b class="mono" data-k="temperature">–</b>
+                <span>Refraction k</span><b class="mono" data-k="k">–</b>
+                <span>Curvature / refraction</span><b class="mono" data-k="corr">–</b>
+              </div>
+              <div class="sec-label">Result (mm · OP origin, +X to XP, +Y left)</div>
+              <table class="meas">
+                <thead><tr><th></th><th>X</th><th>Y</th><th>Z</th></tr></thead>
+                <tbody id="rs-coords">
+                  <tr><td>TS</td><td>–</td><td>–</td><td>–</td></tr>
+                  <tr><td>OP</td><td>–</td><td>–</td><td>–</td></tr>
+                  <tr><td>XP</td><td>–</td><td>–</td><td>–</td></tr>
+                  <tr><td>P3</td><td>–</td><td>–</td><td>–</td></tr>
+                </tbody>
+              </table>
+              <div class="sec-label">Checks</div>
+              <div class="kv sm mono" id="rs-checks">
+                <span>OP–XP</span><b data-k="op_xp">–</b>
+                <span>OP–P3</span><b data-k="op_p3">–</b>
+                <span>XP–P3</span><b data-k="xp_p3">–</b>
+                <span>HD residuals</span><b data-k="residuals">–</b>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- column 2 -->
+        <div class="col">
+          <section class="panel">
+            <div class="panel-head"><span class="ico">⌖</span><b>Live readings</b><span class="muted sm">background stream</span><span class="spacer"></span><span class="muted sm mono" id="s9-stream-age">–</span></div>
+            <div class="pbody">
+              <div class="readouts three">
+                <div class="ro"><label>HA</label><div class="mono big" id="s9-ha">–</div></div>
+                <div class="ro"><label>VA</label><div class="mono big" id="s9-va">–</div></div>
+                <div class="ro"><label>SD</label><div class="mono big" id="s9-sd">–</div></div>
+              </div>
+              <div class="chips">
+                <span class="chip" id="s9-search">Search –</span>
+                <span class="chip" id="s9-locked">Prism –</span>
+                <span class="chip" id="s9-motion">Motion –</span>
+                <span class="chip" id="s9-face">Face –</span>
+                <span class="chip" id="s9-tiltstat">Tilt –</span>
+                <span class="chip" id="s9-target">Target –</span>
+              </div>
+              <div class="two-col">
+                <div>
+                  <div class="sec-label">Readings <span class="mn">900</span></div>
+                  <div class="kv mono" id="s9-readings">
+                    <span>Horizontal angle</span><b data-k="ha">–</b>
+                    <span>HA adjustment</span><b data-k="ha_adj">–</b>
+                    <span>Vertical angle</span><b data-k="va">–</b>
+                    <span>Sighting (roll)</span><b data-k="sighting">–</b>
+                    <span>Trunnion (pitch)</span><b data-k="trunnion">–</b>
+                    <span>Slope distance</span><b data-k="sd">–</b>
+                    <span>Tilt compensator</span><b data-k="tilt_comp">–</b>
+                    <span>Search window X / Y</span><b data-k="window">–</b>
+                  </div>
+                </div>
+                <div>
+                  <div class="sec-label">Correction values</div>
+                  <div class="kv mono" id="s9-corr">
+                    <span>Optical coll. HA</span><b data-k="optical_coll_ha">–</b>
+                    <span>Optical coll. VA</span><b data-k="optical_coll_va">–</b>
+                    <span>Tracker coll. HA</span><b data-k="tracker_coll_ha">–</b>
+                    <span>Tracker coll. VA</span><b data-k="tracker_coll_va">–</b>
+                    <span>Trunnion axis</span><b data-k="trunnion_axis">–</b>
+                    <span>Carrier wavelength</span><b data-k="carrier_wavelength">–</b>
+                    <span>Refractive index</span><b data-k="refractive_index">–</b>
+                    <span>Pressure</span><b data-k="pressure">–</b>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel grow-panel">
+            <div class="panel-head"><span class="ico">☰</span><b>Measurements</b><span class="muted sm">S9 HP Measurements.txt</span><span class="spacer"></span><button class="btn ghost sm" data-open="measurements">Open all</button></div>
+            <div class="scroll">
+              <table class="meas wide">
+                <thead><tr><th>#</th><th>Time</th><th>HA</th><th>VA</th><th>SD (m)</th><th>HA adj</th><th>F</th><th>Sighting</th><th>Trunnion</th><th>Target</th><th>ID</th><th>P (hPa)</th></tr></thead>
+                <tbody id="meas-body"><tr><td colspan="12" class="muted">No measurements.</td></tr></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <!-- column 3 -->
+        <div class="col">
+          <section class="panel grow-panel">
+            <div class="panel-head"><span class="ico">✥</span><b>Commands</b><span class="spacer"></span><span class="muted sm">menu numbers as in main.py</span></div>
+            <div class="pbody">
+              <div class="sec-label first">Tilt compensator</div>
+              <div class="row">
+                <button class="btn grow" data-s9="tilt_on">Enable <span class="mn">100</span></button>
+                <button class="btn grow" data-s9="tilt_off">Disable <span class="mn">110</span></button>
+              </div>
+
+              <div class="sec-label">Target</div>
+              <div class="row">
+                <button class="btn grow" data-s9="target_dr">Direct Reflex <span class="mn">120</span></button>
+                <button class="btn grow" data-s9="target_prism">PrismAdvanced <span class="mn">160</span></button>
+              </div>
+              <div class="row">
+                <label class="inl">Prism ID<input id="s9-mt-id" type="number" min="1" max="8" placeholder="1-8" class="narrow" /></label>
+                <button class="btn grow" data-s9="target_multitrack">MultiTrack <span class="mn">170</span></button>
+              </div>
+
+              <div class="sec-label">Laser pointer <span class="hint">Direct Reflex only</span></div>
+              <div class="row">
+                <button class="btn grow" data-s9="laser_on">Enable <span class="mn">130</span></button>
+                <button class="btn grow" data-s9="laser_off">Disable <span class="mn">140</span></button>
+              </div>
+
+              <div class="sec-label">Search <span class="hint">window ≥ 2° each, centred on current angles</span></div>
+              <div class="row">
+                <label class="inl">HA°<input id="s9-win-x" type="number" step="0.5" placeholder="X" class="narrow" /></label>
+                <label class="inl">VA°<input id="s9-win-y" type="number" step="0.5" placeholder="Y" class="narrow" /></label>
+                <button class="btn grow" data-s9="search_window">Set window <span class="mn">150</span></button>
+              </div>
+              <div class="row">
+                <button class="btn primary grow" data-s9="search">Begin search <span class="mn">180</span></button>
+                <button class="btn danger-outline grow" data-s9="stop">Stop / cancel</button>
+              </div>
+
+              <div class="sec-label">Pointing <span class="hint">degrees, or d m s</span></div>
+              <div class="row">
+                <input id="s9-setha" placeholder="Desired displayed HA" class="grow" spellcheck="false" />
+                <button class="btn" data-s9="set_ha">Set HA <span class="mn">200</span></button>
+              </div>
+              <div class="row">
+                <input id="s9-turn-ha" placeholder="HA" class="grow" spellcheck="false" />
+                <input id="s9-turn-va" placeholder="VA" class="grow" spellcheck="false" />
+                <button class="btn" data-s9="turn">Turn <span class="mn">300</span></button>
+              </div>
+              <div class="row">
+                <button class="btn grow" data-s9="change_face">Change face <span class="mn">310</span></button>
+              </div>
+
+              <div class="sec-label">Measure</div>
+              <div class="row">
+                <button class="btn accent grow" data-s9="measure">Get measurements <span class="mn">190</span></button>
+              </div>
+              <div class="row">
+                <button class="btn grow" data-s9="print_readings">Print readings to log <span class="mn">900</span></button>
+              </div>
+            </div>
+          </section>
+          <section class="panel log-panel">
+            <div class="panel-head"><span class="ico">≡</span><b>Session log</b><span class="spacer"></span><span class="muted sm">TrimbleLog</span></div>
+            <div class="ops-log" data-events="s9"></div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- =============================================================== PAGE 4: ROSMASTER -->
+    <section class="page" data-page="rosmaster">
+      <div class="devicebar">
+        <b>Yahboom ROSMASTER A1</b>
+        <span class="muted">Jetson Orin Nano</span>
+        <span class="muted">ROS 2 Humble</span>
+        <span class="muted">ROS_DOMAIN_ID 62</span>
+        <span class="muted mono">100.104.187.39</span>
+        <span class="spacer"></span>
+        <span class="pill" id="rm-status-pill">–</span>
+      </div>
+
+      <div class="grid rm-grid">
+        <section class="panel rm-lidar">
+          <div class="panel-head"><span class="ico">◎</span><b>LiDAR</b><span class="muted sm">T-mini</span><span class="spacer"></span><span class="muted sm mono" id="rm-scan-rate">–</span></div>
+          <div class="map-wrap"><svg id="rm-scan" viewBox="-6.5 -6.5 13 13" preserveAspectRatio="xMidYMid meet"></svg></div>
+        </section>
+
+        <section class="panel rm-cam">
+          <div class="panel-head"><span class="ico">▣</span><b>Depth camera</b><span class="muted sm">Nuwa</span><div class="tabs" data-tabs="rmcam"><button class="tab active" data-tab="rgb">Colour</button><button class="tab" data-tab="depth">Depth</button></div></div>
+          <div class="cams single" data-cams="Nuwa camera"></div>
+        </section>
+
+        <section class="panel rm-tel">
+          <div class="panel-head"><span class="ico">∿</span><b>Telemetry</b></div>
+          <div class="tiles four">
+            <div class="tile"><span class="t-ico">⚡</span><div><div class="t-label">Voltage <span class="topic">/voltage</span></div><div class="t-val mono" id="rm-volt">–</div></div></div>
+            <div class="tile"><span class="t-ico">◔</span><div><div class="t-label">Speed <span class="topic">/vel_raw</span></div><div class="t-val mono" id="rm-vx">–</div></div></div>
+            <div class="tile"><span class="t-ico">↻</span><div><div class="t-label">Yaw rate <span class="topic">/vel_raw</span></div><div class="t-val mono" id="rm-wz">–</div></div></div>
+            <div class="tile"><span class="t-ico">#</span><div><div class="t-label">Firmware <span class="topic">/edition</span></div><div class="t-val mono" id="rm-ed">–</div></div></div>
+            <div class="tile"><div class="grow"><div class="t-label">Accel m/s² <span class="topic">/imu/data_raw</span></div><div class="t-val mono" id="rm-acc">–</div></div></div>
+            <div class="tile"><div class="grow"><div class="t-label">Gyro rad/s <span class="topic">/imu/data_raw</span></div><div class="t-val mono" id="rm-gyr">–</div></div></div>
+            <div class="tile"><div class="grow"><div class="t-label">Magnetic field <span class="topic">/imu/mag</span></div><div class="t-val mono" id="rm-mag">–</div></div></div>
+            <div class="tile"><div class="grow"><div class="t-label">Joints <span class="topic">/joint_states</span></div><div class="t-val mono" id="rm-joints">–</div></div></div>
+          </div>
+        </section>
+
+        <section class="panel rm-ros">
+          <div class="panel-head"><span class="ico">⋔</span><b>ROS graph</b><span class="spacer"></span><span class="pill sm" id="rm-node-pill">/driver_node –</span></div>
+          <div class="scroll">
+            <table class="meas topics">
+              <thead><tr><th>Topic</th><th>Type</th><th>Dir</th><th>Rate</th></tr></thead>
+              <tbody id="rm-topics"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <div class="right-col rm-right">
+          <section class="panel ctrl-panel">
+            <div class="panel-head"><span class="ico">✥</span><b>Drive</b><span class="muted sm">/cmd_vel</span><span class="spacer"></span><span class="muted sm">Ackermann</span></div>
+            <div class="ctrl-body">
+              <button class="estop" id="rm-stop"><span>■</span> STOP</button>
+              <div class="row">
+                <button class="btn grow toggle" id="rm-drive">Enable driving</button>
+              </div>
+              <div class="slider-row"><span>Max speed</span><input type="range" id="rm-max-v" min="0.1" max="1.0" step="0.05" value="0.3" /><b class="mono" id="rm-max-v-val">0.30 m/s</b></div>
+              <div class="slider-row"><span>Max steer</span><input type="range" id="rm-max-w" min="0.1" max="2.0" step="0.05" value="1.0" /><b class="mono" id="rm-max-w-val">1.00 rad/s</b></div>
+              <div class="teleop-pad">
+                <div class="pad-grid" data-pad="rosmaster">
+                  <button data-v="q">↖</button><button data-v="w">▲</button><button data-v="e">↗</button>
+                  <span></span><button data-v="stop">■</button><span></span>
+                  <button data-v="z">↙</button><button data-v="s">▼</button><button data-v="c">↘</button>
+                </div>
+                <div class="muted sm">W/S drive, add A/D to steer. Steering only turns the car while it moves.</div>
+              </div>
+              <div class="kv sm mono"><span>linear.x</span><b id="rm-cmd-v">–</b><span>angular.z</span><b id="rm-cmd-w">–</b></div>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head"><span class="ico">⚙</span><b>Servos</b><span class="muted sm">/Servo</span></div>
+            <div class="ctrl-body">
+              <div class="slider-row"><span>S1</span><input type="range" id="rm-s1" min="0" max="180" step="1" value="90" /><b class="mono" id="rm-s1-val">90</b></div>
+              <div class="slider-row"><span>S2</span><input type="range" id="rm-s2" min="0" max="100" step="1" value="50" /><b class="mono" id="rm-s2-val">50</b></div>
+              <div class="row"><button class="btn grow" id="rm-servo-send">Send servo positions</button></div>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head"><span class="ico">♪</span><b>Buzzer</b><span class="muted sm">/Buzzer</span></div>
+            <div class="ctrl-body">
+              <div class="row">
+                <button class="btn grow" id="rm-buzz-hold">Hold to sound</button>
+                <button class="btn grow" id="rm-buzz-off">Off</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- Modal -->
+<div class="modal hidden" id="modal"><div class="modal-card"><div class="panel-head"><b id="modal-title"></b><span class="spacer"></span><button class="icon-btn" id="modal-close">✕</button></div><div class="modal-body" id="modal-body"></div></div></div>
+<div class="toasts" id="toasts"></div>
+
+<!-- Login -->
+<div class="login hidden" id="login">
+  <form class="login-card" id="login-form" autocomplete="on">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" class="brand-mark"><rect width="32" height="32" rx="7"/><path d="M4 20h24M9 20v6M23 20v6M6 20l10-9 10 9"/></svg>
+      <div><div class="brand-name">Cantilever Field Ops</div><div class="brand-sub">Sign in to control the devices</div></div>
+    </div>
+    <label>Username<input id="login-user" autocomplete="username" required /></label>
+    <label>Password<input id="login-pass" type="password" autocomplete="current-password" required /></label>
+    <div class="login-err" id="login-err"></div>
+    <button class="btn accent" id="login-btn" type="submit">Sign in</button>
+  </form>
+</div>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
