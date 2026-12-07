@@ -22,20 +22,6 @@ const PAGES = {
   rosmaster: "ROSMASTER A1",
 };
 
-// Topics on the ROSMASTER A1 (from its driver). Rates come from the backend once connected.
-const RM_TOPICS = [
-  ["/cmd_vel", "geometry_msgs/Twist", "sub"],
-  ["/Buzzer", "std_msgs/Bool", "sub"],
-  ["/Servo", "yahboomcar_msgs/ServoControl", "sub"],
-  ["/voltage", "std_msgs/Float32", "pub"],
-  ["/edition", "std_msgs/Float32", "pub"],
-  ["/vel_raw", "geometry_msgs/Twist", "pub"],
-  ["/imu/data_raw", "sensor_msgs/Imu", "pub"],
-  ["/imu/mag", "sensor_msgs/MagneticField", "pub"],
-  ["/joint_states", "sensor_msgs/JointState", "pub"],
-  ["/scan", "sensor_msgs/LaserScan", "pub"],
-];
-
 // ------------------------------------------------------------------ helpers
 function toast(msg, err = false) {
   const el = document.createElement("div");
@@ -106,7 +92,7 @@ function route() {
   document.title = `${PAGES[name]} · Cantilever Field Ops`;
   keys.clear();
 }
-const currentPage = () => ($(".page.active") || {}).dataset?.page;
+const currentPage = () => (document.querySelector(".page.active") || {}).dataset?.page;
 
 // ------------------------------------------------------------------ websocket
 let pingTimer = null;
@@ -423,7 +409,6 @@ const RM = { armed: false, v: 0, w: 0, buzzing: false };
 function renderRosmaster(m) {
   const on = !!m;
   setPill($("rm-status-pill"), on ? (m.driver_node ? "Online" : "Driver not running") : "Not connected", rmKind(m));
-  setPill($("rm-node-pill"), `/driver_node ${on ? (m.driver_node ? "running" : "not running") : DASH}`, on ? (m.driver_node ? "ok" : "bad") : "");
   setText("rm-volt", on && m.voltage != null ? `${m.voltage.toFixed(2)} V` : DASH);
   setText("rm-ed", on && m.edition != null ? m.edition.toFixed(2) : DASH);
   setText("rm-vx", on && m.vel ? `${m.vel.x.toFixed(2)} m/s` : DASH);
@@ -435,9 +420,6 @@ function renderRosmaster(m) {
   setText("rm-joints", on && m.joints ? `${m.joints.length} joints` : DASH);
   setText("rm-scan-rate", on && m.scan ? `${m.scan.hz.toFixed(1)} Hz` : "no /scan");
 
-  const rates = (on && m.topic_hz) || {};
-  $("rm-topics").innerHTML = RM_TOPICS.map(([n, ty, dir]) =>
-    `<tr><td>${n}</td><td class="muted">${ty}</td><td>${dir}</td><td>${rates[n] != null ? rates[n].toFixed(1) + " Hz" : DASH}</td></tr>`).join("");
 
   if (!on) RM.armed = false;
   setClass($("rm-drive"), "on", RM.armed);
@@ -598,6 +580,40 @@ function buildCams() {
     });
   });
 }
+
+// ROSMASTER depth camera: fetch the latest JPEG from the backend about 5 times a second
+// while the ROSMASTER page is open. The robot only streams while someone is watching.
+let rmCamUrl = null, rmCamBusy = false;
+function rmCamShow(text) {
+  $("rm-cam-img").style.display = text ? "none" : "block";
+  $("rm-cam-empty").style.display = text ? "flex" : "none";
+  if (text) $("rm-cam-empty").textContent = text;
+}
+async function pollRmCam() {
+  if (rmCamBusy || document.hidden || currentPage() !== "rosmaster") return;
+  const tab = $$("[data-tabs=rmcam] .tab.active")[0];
+  const view = tab && tab.dataset.tab === "depth" ? "depth" : "colour";
+  $("rm-cam-label").textContent = `Nuwa camera · ${view}`;
+  if (!S.rosmaster) { rmCamShow("No feed"); return; }
+  rmCamBusy = true;
+  try {
+    const r = await fetch(CFG.apiBase + `/api/rosmaster/camera/${view}`, { headers: authHeaders(), cache: "no-store" });
+    if (r.status === 200) {
+      const url = URL.createObjectURL(await r.blob());
+      $("rm-cam-img").src = url;
+      if (rmCamUrl) URL.revokeObjectURL(rmCamUrl);
+      rmCamUrl = url;
+      rmCamShow(null);
+    } else {
+      rmCamShow("Waiting for camera…");
+    }
+  } catch (e) {
+    rmCamShow("No feed");
+  } finally {
+    rmCamBusy = false;
+  }
+}
+setInterval(pollRmCam, 200);
 
 // ------------------------------------------------------------------ modal
 function openModal(title, build) {

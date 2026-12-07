@@ -94,12 +94,20 @@ class TotalStationDevice(ABC):
 
 
 class RosmasterDevice(ABC):
-    """Yahboom ROSMASTER A1 (ROS 2 Humble, Ackermann chassis, /driver_node)."""
+    """Yahboom ROSMASTER A1. Talks to the rosmaster_control program on its Jetson with
+    numbered high-level commands (100 drive, 110 stop, 120 move, 200/210 buzzer, 300 servos, 400 camera)."""
 
     @abstractmethod
     def snapshot(self) -> dict[str, Any]:
-        """driver_node, voltage, edition, vel{x,wz}, imu{accel{x,y,z},gyro{x,y,z}},
-        mag{x,y,z}, joints[...], scan{hz, angle_min, angle_increment, ranges[]}, topic_hz{}."""
+        """online, driver_node, voltage, edition, vel{x,wz}, imu{accel{x,y,z},gyro{x,y,z}},
+        mag{x,y,z}, joints[...], mode, link_ok, sensors{}, scan{hz, angle_min, angle_increment, ranges[]}."""
+
+    def camera(self, view: str) -> bytes | None:
+        """Latest JPEG for "colour" or "depth", or None."""
+        return None
+
+    async def move(self, distance: float, speed: float) -> None:
+        raise CommandError("Move is not supported by this driver.")
 
     @abstractmethod
     async def cmd_vel(self, linear_x: float, angular_z: float) -> None: ...

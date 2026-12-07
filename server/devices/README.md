@@ -7,8 +7,6 @@ without changing the web pages.
 | File | Device | Status |
 |---|---|---|
 | `base.py` | Interfaces for all three devices (what each driver must provide) | - |
-| `rosmaster_driver.py` | Yahboom ROSMASTER A1, through rosbridge on its Jetson over Tailscale | Switched on (7 Dec 2026) |
+| `rosmaster_driver.py` | Yahboom ROSMASTER A1: numbered high-level commands to the rosmaster_control program on its Jetson (repository `Jetson-Orin-Nano-Control-of-ROSMaster-A1`), via rosbridge over Tailscale | In use |
 | (none yet) | Unitree AS2 quadruped | Waiting for the SDK details |
 | (none yet) | Trimble S9 HP total station | To be written around the Linux S9HP scripts |
-
-The ROSMASTER's Jetson-side setup and a reference copy of its driver are in `../../ROSMaster A1/`.

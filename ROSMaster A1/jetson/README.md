@@ -1,5 +1,9 @@
 # jetson: rosbridge on the ROSMASTER A1
 
+> **Replaced (7 Dec 2026).** rosbridge is now started by the rosmaster_control program from the
+> repository `Jetson-Orin-Nano-Control-of-ROSMaster-A1`. Follow that repository's README instead,
+> and disable this service: `sudo systemctl disable --now rosbridge`. Kept here for reference.
+
 What this folder is: the files and steps that make the ROSMASTER's ROS 2 topics reachable by the
 dashboard. You do all of this by hand on the Jetson (keyboard and screen, or RustDesk).
 Nothing here is copied to the Jetson automatically.

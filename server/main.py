@@ -15,7 +15,7 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -44,14 +44,16 @@ quadruped: QuadrupedDevice | None = None
 s9: TotalStationDevice | None = None
 rosmaster: RosmasterDevice | None = None
 
-# ROSMASTER A1: rosbridge on its Jetson, reached over Tailscale (see "ROSMaster A1/README.md").
+# ROSMASTER A1: the rosmaster_control program on its Jetson (repository
+# Jetson-Orin-Nano-Control-of-ROSMaster-A1), reached through rosbridge over Tailscale.
+# Only numbered high-level commands go to the robot; see server/devices/rosmaster_driver.py.
 # Set ROSMASTER_HOST=off to disable, or to another address/name to point elsewhere.
 ROSMASTER_HOST = os.environ.get("ROSMASTER_HOST", "100.104.187.39")
 ROSMASTER_PORT = int(os.environ.get("ROSMASTER_PORT", "9090"))
 if ROSMASTER_HOST.lower() != "off":
     from .devices.rosmaster_driver import RosmasterBridge
 
-    rosmaster = RosmasterBridge(ROSMASTER_HOST, ROSMASTER_PORT)
+    rosmaster = RosmasterBridge(ROSMASTER_HOST, ROSMASTER_PORT, on_event=lambda level, source, msg: log(level, source, msg))
 
 
 def _online(snap: dict[str, Any]) -> dict[str, Any] | None:
@@ -136,6 +138,8 @@ class Cmd(BaseModel):
     p3: int | None = None
     s1: int | None = None
     s2: int | None = None
+    distance: float | None = None
+    speed: float | None = None
 
 
 def _need(v, name):
@@ -199,6 +203,7 @@ RM_ACTIONS = {
     "stop": lambda c: _rm().stop(),
     "buzzer": lambda c: _rm().buzzer(bool(_need(c.on, "on"))),
     "servo": lambda c: _rm().servo(int(_need(c.s1, "s1")), int(_need(c.s2, "s2"))),
+    "move": lambda c: _rm().move(float(_need(c.distance, "distance")), float(_need(c.speed, "speed"))),
 }
 
 
@@ -228,6 +233,15 @@ async def s9_cmd(action: str, cmd: Cmd | None = None):
 @app.post("/api/rosmaster/{action}")
 async def rosmaster_cmd(action: str, cmd: Cmd | None = None):
     return await _run(RM_ACTIONS, "rosmaster", action, cmd or Cmd())
+
+
+@app.get("/api/rosmaster/camera/{view}")
+async def rosmaster_camera(view: str):
+    """Latest JPEG from the robot's depth camera ("colour" or "depth"). 204 when there is none yet."""
+    frame = rosmaster.camera(view) if rosmaster is not None and hasattr(rosmaster, "camera") else None
+    if not frame:
+        return Response(status_code=204)
+    return Response(frame, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/stop_all")

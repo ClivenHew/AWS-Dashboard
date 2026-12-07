@@ -455,7 +455,7 @@
 
         <section class="panel rm-cam">
           <div class="panel-head"><span class="ico">▣</span><b>Depth camera</b><span class="muted sm">Nuwa</span><div class="tabs" data-tabs="rmcam"><button class="tab active" data-tab="rgb">Colour</button><button class="tab" data-tab="depth">Depth</button></div></div>
-          <div class="cams single" data-cams="Nuwa camera"></div>
+          <div class="cams single"><div class="cam" id="rm-cam"><span class="cam-label" id="rm-cam-label">Nuwa camera · colour</span><img id="rm-cam-img" alt="ROSMASTER camera image" style="display:none" /><div class="cam-empty" id="rm-cam-empty">No feed</div></div></div>
         </section>
 
         <section class="panel rm-tel">
@@ -469,16 +469,6 @@
             <div class="tile"><div class="grow"><div class="t-label">Gyro rad/s <span class="topic">/imu/data_raw</span></div><div class="t-val mono" id="rm-gyr">–</div></div></div>
             <div class="tile"><div class="grow"><div class="t-label">Magnetic field <span class="topic">/imu/mag</span></div><div class="t-val mono" id="rm-mag">–</div></div></div>
             <div class="tile"><div class="grow"><div class="t-label">Joints <span class="topic">/joint_states</span></div><div class="t-val mono" id="rm-joints">–</div></div></div>
-          </div>
-        </section>
-
-        <section class="panel rm-ros">
-          <div class="panel-head"><span class="ico">⋔</span><b>ROS graph</b><span class="spacer"></span><span class="pill sm" id="rm-node-pill">/driver_node –</span></div>
-          <div class="scroll">
-            <table class="meas topics">
-              <thead><tr><th>Topic</th><th>Type</th><th>Dir</th><th>Rate</th></tr></thead>
-              <tbody id="rm-topics"></tbody>
-            </table>
           </div>
         </section>
 

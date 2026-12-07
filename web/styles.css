@@ -89,8 +89,9 @@ nav { display: flex; flex-direction: column; gap: 2px; flex: 1; }
 .log-panel { flex: none; height: 170px; }
 
 /* page: rosmaster */
-.rm-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 380px; grid-template-rows: minmax(0, 1fr) auto auto; grid-template-areas: "lidar cam right" "tel tel right" "ros ros right"; }
-.rm-lidar { grid-area: lidar; } .rm-cam { grid-area: cam; } .rm-tel { grid-area: tel; } .rm-ros { grid-area: ros; max-height: 220px; }
+.rm-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 380px; grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "lidar cam right" "tel tel right"; }
+.rm-lidar { grid-area: lidar; } .rm-cam { grid-area: cam; } .rm-tel { grid-area: tel; }
+#rm-cam img { object-fit: contain; background: #05070a; }
 .rm-right { grid-area: right; overflow: auto; }
 
 /* page: overview */
@@ -269,7 +270,7 @@ input[type=range] { padding: 0; border: none; background: transparent; accent-co
 @media (max-width: 1500px) {
   .ts-grid { grid-template-columns: 1fr 1fr; overflow: auto; }
   .ts-grid .col:nth-child(3) { grid-column: 1 / -1; }
-  .rm-grid { grid-template-columns: 1fr 1fr; grid-template-rows: 360px auto auto auto; grid-template-areas: "lidar cam" "tel tel" "ros ros" "right right"; overflow: auto; }
+  .rm-grid { grid-template-columns: 1fr 1fr; grid-template-rows: 360px auto auto; grid-template-areas: "lidar cam" "tel tel" "right right"; overflow: auto; }
   .ov-grid { grid-template-columns: 1fr 1fr 1fr; grid-template-rows: auto 480px auto; grid-template-areas: "c1 c2 c3" "map map map" "side side side"; overflow: auto; }
   .tiles.four { grid-template-columns: repeat(2, 1fr); }
 }

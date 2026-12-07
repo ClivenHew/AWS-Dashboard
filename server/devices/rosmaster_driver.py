@@ -1,184 +1,214 @@
-"""ROSMASTER A1 driver for the dashboard, talking to rosbridge on the Jetson over Tailscale.
+"""ROSMASTER A1 driver for the dashboard: high-level commands only.
 
-Wired in by server/main.py (env ROSMASTER_HOST, default 100.104.187.39). Source copy: "ROSMaster A1/driver/".
+The robot runs the rosmaster_control program (repository Jetson-Orin-Nano-Control-of-ROSMaster-A1).
+This driver reaches it through rosbridge on the Jetson, over Tailscale, and uses only:
 
-Uses roslibpy (pure Python, no ROS install needed on the dashboard server).
+  sends     /dashboard/command   {"case": "100", ...} numbered commands, plus a heartbeat 4 times a second
+  receives  /dashboard/status    robot state (5 Hz)
+            /dashboard/result    outcome of each command (shown in the dashboard's alerts)
+            /dashboard/scan      LiDAR ranges
+            /dashboard/camera/colour/compressed, /dashboard/camera/depth/compressed  JPEG frames
+
+The robot checks every command and runs the safety stop itself.
 """
 from __future__ import annotations
 
-import collections
+import base64
+import itertools
+import json
 import threading
 import time
-from typing import Any
+from typing import Any, Callable
 
 import roslibpy
 from roslibpy.comm import RosBridgeClientFactory
 
-try:  # when copied into server/devices/
+try:  # when in server/devices/
     from .base import CommandError, RosmasterDevice
 except ImportError:  # when run on its own for testing, from anywhere
     import pathlib
     import sys
-    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))  # AWS-Dashboard folder
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
     from server.devices.base import CommandError, RosmasterDevice
-
-# Limits from the Yahboom docs / dashboard UI
-MAX_LINEAR = 1.0      # m/s
-MAX_ANGULAR = 1.0     # rad/s
-CMD_TIMEOUT = 0.5     # s: robot is stopped if no velocity arrives for this long
-SCAN_POINTS = 360     # LiDAR ranges sent to the browser (downsampled)
-
-SUBSCRIPTIONS = {
-    # topic: (message type, throttle ms)
-    "/voltage": ("std_msgs/Float32", 500),
-    "/edition": ("std_msgs/Float32", 2000),
-    "/vel_raw": ("geometry_msgs/Twist", 100),
-    "/imu/data_raw": ("sensor_msgs/Imu", 100),
-    "/imu/mag": ("sensor_msgs/MagneticField", 200),
-    "/joint_states": ("sensor_msgs/JointState", 200),
-    "/scan": ("sensor_msgs/LaserScan", 200),
-}
-
 
 RosBridgeClientFactory.set_max_delay(10)  # retry the robot at least every 10 s
 
-
-def _clamp(v: float, lim: float) -> float:
-    return max(-lim, min(lim, float(v)))
+HEARTBEAT_S = 0.25        # robot stops if it hears nothing for 1.5 s
+STATUS_MAX_AGE = 2.0      # robot shown offline if status is older than this
+CAMERA_RENEW_S = 2.0      # repeat case 400 this often while someone watches
+CAMERA_IDLE_S = 3.0       # stop asking for frames when nobody fetched one for this long
 
 
 class RosmasterBridge(RosmasterDevice):
-    def __init__(self, host: str = "100.104.187.39", port: int = 9090):
+    def __init__(self, host: str = "100.104.187.39", port: int = 9090,
+                 on_event: Callable[[str, str, str], None] | None = None):
+        self._on_event = on_event or (lambda level, source, msg: None)
         self._lock = threading.Lock()
-        self._data: dict[str, Any] = {}
-        self._stamps: dict[str, collections.deque] = {t: collections.deque(maxlen=20) for t in SUBSCRIPTIONS}
-        self._last_cmd = 0.0
-        self._moving = False
-        self.ros = roslibpy.Ros(host=host, port=port)
-        # Topics are created once. roslibpy sends the subscribe/advertise as soon as the link is up
-        # and re-sends it after every reconnect, so nothing has to be redone here.
-        self._cmd_vel = roslibpy.Topic(self.ros, "/cmd_vel", "geometry_msgs/Twist")
-        self._buzzer = roslibpy.Topic(self.ros, "/Buzzer", "std_msgs/Bool")
-        self._servo = roslibpy.Topic(self.ros, "/Servo", "yahboomcar_msgs/ServoControl")
-        for topic, (mtype, throttle) in SUBSCRIPTIONS.items():
-            t = roslibpy.Topic(self.ros, topic, mtype, throttle_rate=throttle, queue_length=1)
-            t.subscribe(lambda msg, topic=topic: self._on_msg(topic, msg))
-        threading.Thread(target=self._connect, daemon=True).start()
-        threading.Thread(target=self._watchdog, daemon=True).start()
+        self._status: dict[str, Any] | None = None
+        self._status_t = 0.0
+        self._scan: dict[str, Any] | None = None
+        self._scan_t = 0.0
+        self._scan_times: list[float] = []
+        self._frames: dict[str, tuple[float, bytes]] = {}
+        self._camera_view = "off"
+        self._camera_wanted_t = 0.0
+        self._camera_sent_t = 0.0
+        self._ids = itertools.count(1)
+        self._was_connected = False
 
-    # ---------- connection ----------
+        self.ros = roslibpy.Ros(host=host, port=port)
+        self._command = roslibpy.Topic(self.ros, "/dashboard/command", "std_msgs/String")
+        roslibpy.Topic(self.ros, "/dashboard/status", "std_msgs/String", queue_length=1).subscribe(self._on_status)
+        roslibpy.Topic(self.ros, "/dashboard/result", "std_msgs/String", queue_length=10).subscribe(self._on_result)
+        roslibpy.Topic(self.ros, "/dashboard/scan", "std_msgs/String", queue_length=1).subscribe(self._on_scan)
+        for view in ("colour", "depth"):
+            roslibpy.Topic(self.ros, f"/dashboard/camera/{view}/compressed", "sensor_msgs/CompressedImage",
+                           queue_length=1).subscribe(lambda m, view=view: self._on_frame(view, m))
+
+        threading.Thread(target=self._connect, daemon=True).start()
+        threading.Thread(target=self._heartbeat, daemon=True).start()
+
+    # ---------- link
     def _connect(self) -> None:
         try:
             self.ros.run(timeout=10)
         except Exception:
-            pass  # robot offline: roslibpy keeps retrying in the background (max every 10 s)
+            pass  # robot offline: roslibpy keeps retrying in the background
 
-    def _on_msg(self, topic: str, msg: dict) -> None:
+    def _send(self, case: str, **values: Any) -> int:
+        if not self.ros.is_connected:
+            raise CommandError("ROSMASTER is not connected (robot program unreachable).")
+        cid = next(self._ids)
+        self._command.publish(roslibpy.Message({"data": json.dumps({"case": case, "id": cid, **values})}))
+        return cid
+
+    def _heartbeat(self) -> None:
+        while True:
+            time.sleep(HEARTBEAT_S)
+            connected = self.ros.is_connected
+            if connected != self._was_connected:
+                self._was_connected = connected
+                self._on_event("info" if connected else "warning", "rosmaster",
+                               "Connected to the robot program" if connected else "Lost connection to the robot program")
+            if not connected:
+                continue
+            try:
+                self._command.publish(roslibpy.Message({"data": '{"case": "hb"}'}))
+                now = time.monotonic()
+                watching = now - self._camera_wanted_t < CAMERA_IDLE_S
+                if watching and now - self._camera_sent_t > CAMERA_RENEW_S:
+                    self._send("400", view=self._camera_view)
+                    self._camera_sent_t = now
+                elif not watching and self._camera_view != "off":
+                    self._camera_view = "off"
+                    self._send("400", view="off")
+            except Exception:
+                pass
+
+    # ---------- incoming
+    def _on_status(self, msg: dict) -> None:
+        try:
+            data = json.loads(msg["data"])
+        except (ValueError, KeyError):
+            return
+        with self._lock:
+            self._status, self._status_t = data, time.monotonic()
+
+    def _on_result(self, msg: dict) -> None:
+        try:
+            r = json.loads(msg["data"])
+        except (ValueError, KeyError):
+            return
+        self._on_event("info" if r.get("ok") else "warning", "rosmaster", f"[{r.get('case')}] {r.get('message')}")
+
+    def _on_scan(self, msg: dict) -> None:
+        try:
+            data = json.loads(msg["data"])
+        except (ValueError, KeyError):
+            return
         now = time.monotonic()
         with self._lock:
-            self._stamps[topic].append(now)
-            self._data[topic] = (now, msg)
+            self._scan, self._scan_t = data, now
+            self._scan_times = [t for t in self._scan_times if now - t < 3.0] + [now]
 
-    def _watchdog(self) -> None:
-        # If the browser stops sending velocity (tab closed, network drop), stop the robot.
-        while True:
-            time.sleep(0.1)
-            if self._moving and time.monotonic() - self._last_cmd > CMD_TIMEOUT:
-                self._publish_twist(0.0, 0.0)
-                self._moving = False
-
-    # ---------- state ----------
-    def _get(self, topic: str, max_age: float = 3.0):
-        item = self._data.get(topic)
-        if not item or time.monotonic() - item[0] > max_age:
-            return None
-        return item[1]
-
-    def _hz(self, topic: str) -> float:
-        s = self._stamps[topic]
-        if len(s) < 2 or time.monotonic() - s[-1] > 3.0:
-            return 0.0
-        return (len(s) - 1) / (s[-1] - s[0]) if s[-1] > s[0] else 0.0
-
-    def snapshot(self) -> dict[str, Any]:
-        if not self.ros.is_connected:
-            return {"online": False, "driver_node": False}
+    def _on_frame(self, view: str, msg: dict) -> None:
+        try:
+            jpeg = base64.b64decode(msg["data"])
+        except (KeyError, ValueError, TypeError):
+            return
         with self._lock:
-            volt = self._get("/voltage")
-            ed = self._get("/edition", max_age=1e9)
-            vel = self._get("/vel_raw")
-            imu = self._get("/imu/data_raw")
-            mag = self._get("/imu/mag")
-            js = self._get("/joint_states")
-            scan = self._get("/scan")
-            hz = {t: round(self._hz(t), 1) for t in SUBSCRIPTIONS}
-        out: dict[str, Any] = {
+            self._frames[view] = (time.monotonic(), jpeg)
+
+    # ---------- state for the UI
+    def snapshot(self) -> dict[str, Any]:
+        now = time.monotonic()
+        with self._lock:
+            st = self._status if now - self._status_t < STATUS_MAX_AGE else None
+            scan = self._scan if now - self._scan_t < 3.0 else None
+            times = list(self._scan_times)
+        if not self.ros.is_connected or st is None:
+            return {"online": False, "driver_node": False}
+        hz = (len(times) - 1) / (times[-1] - times[0]) if len(times) > 1 and times[-1] > times[0] else 0.0
+        return {
             "online": True,
-            # /voltage only arrives while Ackman_driver_A1 is running, so use it as the driver check
-            "driver_node": volt is not None,
-            "voltage": volt["data"] if volt else None,
-            "edition": ed["data"] if ed else None,
-            "vel": {"x": vel["linear"]["x"], "wz": vel["angular"]["z"]} if vel else None,
-            "imu": {"accel": imu["linear_acceleration"], "gyro": imu["angular_velocity"]} if imu else None,
-            "mag": mag["magnetic_field"] if mag else None,
-            "joints": [{"name": n, "position": p} for n, p in zip(js.get("name", []), js.get("position", []))] if js else None,
-            "topic_hz": hz,
-            "scan": None,
+            "driver_node": bool(st.get("driverRunning")),
+            "voltage": st.get("voltage"),
+            "edition": st.get("edition"),
+            "vel": st.get("vel"),
+            "imu": st.get("imu"),
+            "mag": st.get("mag"),
+            "joints": st.get("joints"),
+            "mode": st.get("mode"),
+            "state": st.get("state"),
+            "link_ok": st.get("linkOk"),
+            "sensors": st.get("sensors"),
+            "limits": st.get("limits"),
+            "move_progress": st.get("moveProgress"),
+            "camera_view": st.get("cameraView"),
+            "scan": {**scan, "hz": round(hz, 1)} if scan else None,
         }
-        if scan:
-            ranges = scan.get("ranges") or []
-            step = max(1, len(ranges) // SCAN_POINTS)
-            out["scan"] = {
-                "hz": hz["/scan"],
-                "angle_min": scan["angle_min"],
-                "angle_increment": scan["angle_increment"] * step,
-                # rosbridge sends inf/nan as null; keep them null
-                "ranges": [r if isinstance(r, (int, float)) else None for r in ranges[::step]],
-            }
-        return out
 
-    # ---------- commands ----------
-    def _need(self) -> None:
-        if not self.ros.is_connected:
-            raise CommandError("ROSMASTER is not connected (rosbridge unreachable).")
+    def camera(self, view: str) -> bytes | None:
+        """Latest JPEG for the view, and keep asking the robot to stream it."""
+        if view not in ("colour", "depth"):
+            return None
+        self._camera_wanted_t = time.monotonic()
+        if view != self._camera_view and self.ros.is_connected:
+            self._camera_view = view
+            self._camera_sent_t = time.monotonic()
+            try:
+                self._send("400", view=view)
+            except CommandError:
+                pass
+        with self._lock:
+            frame = self._frames.get(view)
+        if not frame or time.monotonic() - frame[0] > 3.0:
+            return None
+        return frame[1]
 
-    def _publish_twist(self, lx: float, az: float) -> None:
-        if self.ros.is_connected:  # never queue a command while offline
-            self._cmd_vel.publish(roslibpy.Message({
-                "linear": {"x": lx, "y": 0.0, "z": 0.0},
-                "angular": {"x": 0.0, "y": 0.0, "z": az},
-            }))
-
+    # ---------- commands (numbers match main.py on the robot)
     async def cmd_vel(self, linear_x: float, angular_z: float) -> None:
-        self._need()
-        lx, az = _clamp(linear_x, MAX_LINEAR), _clamp(angular_z, MAX_ANGULAR)
-        self._publish_twist(lx, az)
-        self._last_cmd = time.monotonic()
-        self._moving = lx != 0.0 or az != 0.0
+        self._send("100", linear=float(linear_x), angular=float(angular_z))
 
     async def stop(self) -> None:
-        self._need()
-        self._publish_twist(0.0, 0.0)
-        self._moving = False
+        self._send("110")
+
+    async def move(self, distance: float, speed: float) -> None:
+        self._send("120", distance=float(distance), speed=float(speed))
 
     async def buzzer(self, on: bool) -> None:
-        self._need()
-        self._buzzer.publish(roslibpy.Message({"data": bool(on)}))
+        self._send("200" if on else "210")
 
     async def servo(self, s1: int, s2: int) -> None:
-        self._need()
         s1, s2 = int(s1), int(s2)
         if not (0 <= s1 <= 180 and 0 <= s2 <= 100):
             raise CommandError("Servo range: s1 0-180, s2 0-100.")
-        self._servo.publish(roslibpy.Message({"s1": s1, "s2": s2}))
+        self._send("300", s1=s1, s2=s2)
 
 
 if __name__ == "__main__":
-    # Quick read-only test from any computer on Tailscale:
-    #   pip install roslibpy
-    #   python rosmaster_driver.py
-    import json
-    rm = RosmasterBridge()
+    # Read-only check from any computer on Tailscale: pip install roslibpy, then run this file.
+    rm = RosmasterBridge(on_event=lambda lvl, src, msg: print(lvl, msg))
     for _ in range(10):
         time.sleep(1)
         snap = rm.snapshot()
