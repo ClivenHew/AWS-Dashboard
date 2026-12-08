@@ -12,5 +12,18 @@ pushes live data to the browser 5 times a second.
 | `auth.json` | Created by `set_password.py`. Holds the scrambled password. Never on GitHub |
 | `devices/` | One driver per robot or instrument (see `devices/README.md`) |
 
+## One driver at a time (ROSMASTER)
+
+Several people can have the dashboard open at once, but only one of them can drive the
+ROSMASTER. `main.py` keeps a "driving lock":
+
+- Clicking **Enable driving** asks the server for the lock (`rm_claim` on the WebSocket).
+  If nobody holds it, you get it. If someone else does, the button shows
+  "Driving: controlled by another user" and your drive pad is greyed out.
+- Speed commands from anyone who does not hold the lock are ignored.
+- The lock is freed when the driver turns driving off (`rm_release`), presses Stop or Esc,
+  closes the tab, or sends nothing for 3 seconds. The robot is told to stop when the driver leaves.
+- Everyone can still watch, press Stop, use the buzzer, servos and "move a distance".
+
 On the server it runs as the systemd service `field-ops`. After a change, check it with
 `systemctl status field-ops` and `journalctl -u field-ops -n 50`.

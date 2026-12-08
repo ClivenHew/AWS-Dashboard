@@ -109,6 +109,14 @@ function connectWS() {
   };
   ws.onmessage = (m) => {
     const msg = JSON.parse(m.data);
+    if (msg.type === "rm_claim") {
+      RM.claiming = false;
+      RM.armed = !!msg.ok;
+      if (msg.ok) RM.lock = { mine: true, locked: false };
+      else toast("Driving: controlled by another user", true);
+      renderRosmaster(S.rosmaster);
+      return;
+    }
     if (msg.type === "pong") { $("rtt").textContent = `${Math.round(performance.now() - msg.t)} ms`; return; }
     if (msg.type === "state") {
       if (msg.events && msg.events.length) {
@@ -117,6 +125,9 @@ function connectWS() {
         msg.events.filter((e) => e.level === "critical").forEach((e) => toast(e.msg, true));
       }
       S = msg.state;
+      RM.lock = msg.rm_drive || { mine: false, locked: false };
+      // Someone else took over (or our lock timed out): stop sending drive commands
+      if (RM.armed && !RM.lock.mine && !RM.claiming) { RM.armed = false; keys.clear(); }
       render();
     }
   };
@@ -237,7 +248,7 @@ function wireQuadruped() {
   $$("[data-quad]").forEach((b) => b.addEventListener("click", () => send(`/api/quadruped/${b.dataset.quad}`, {}, b)));
   $("q-estop").addEventListener("click", () => send(S.quadruped && S.quadruped.estop ? "/api/quadruped/reset_estop" : "/api/quadruped/estop"));
   $("q-teleop").addEventListener("click", (e) => send("/api/quadruped/teleop", { enabled: !(S.quadruped && S.quadruped.mode === "teleop") }, e.target));
-  $("ov-stop-all").addEventListener("click", () => { RM.armed = false; keys.clear(); send("/api/stop_all"); });
+  $("ov-stop-all").addEventListener("click", () => { rmDisarm(); send("/api/stop_all"); });
 }
 
 // ---------- total station
@@ -404,7 +415,14 @@ function wireS9() {
 }
 
 // ---------- rosmaster
-const RM = { armed: false, v: 0, w: 0, buzzing: false };
+const RM = { armed: false, v: 0, w: 0, buzzing: false, claiming: false, lock: { mine: false, locked: false } };
+
+// Only one dashboard user can drive at a time. The server hands out the "driving lock".
+function rmDisarm() {
+  const was = RM.armed;
+  RM.armed = false; RM.claiming = false; keys.clear();
+  if (was && ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "rm_release" }));
+}
 
 function renderRosmaster(m) {
   const on = !!m;
@@ -422,9 +440,10 @@ function renderRosmaster(m) {
 
 
   if (!on) RM.armed = false;
+  const other = on && RM.lock.locked && !RM.armed;
   setClass($("rm-drive"), "on", RM.armed);
-  $("rm-drive").textContent = RM.armed ? "Driving enabled" : "Enable driving";
-  $("rm-drive").disabled = !on;
+  $("rm-drive").textContent = RM.armed ? "Driving enabled" : other ? "Driving: controlled by another user" : "Enable driving";
+  $("rm-drive").disabled = !on || other || RM.claiming;
   $("rm-stop").disabled = !on;
   $$("[data-pad=rosmaster] button").forEach((b) => (b.disabled = !on || !RM.armed));
   ["rm-servo-send", "rm-buzz-hold", "rm-buzz-off", "rm-s1", "rm-s2"].forEach((id) => ($(id).disabled = !on));
@@ -440,11 +459,16 @@ function wireRosmaster() {
   bindVal("rm-s1", (v) => `${v}`);
   bindVal("rm-s2", (v) => `${v}`);
   $("rm-drive").addEventListener("click", () => {
-    RM.armed = !RM.armed;
-    if (!RM.armed) send("/api/rosmaster/stop");
+    if (RM.armed) {
+      rmDisarm();
+      send("/api/rosmaster/stop");
+    } else if (ws && ws.readyState === 1) {
+      RM.claiming = true;  // wait for the server to say yes before driving
+      ws.send(JSON.stringify({ type: "rm_claim" }));
+    }
     renderRosmaster(S.rosmaster);
   });
-  $("rm-stop").addEventListener("click", () => { RM.armed = false; keys.clear(); send("/api/rosmaster/stop"); renderRosmaster(S.rosmaster); });
+  $("rm-stop").addEventListener("click", () => { rmDisarm(); send("/api/rosmaster/stop"); renderRosmaster(S.rosmaster); });
   $("rm-servo-send").addEventListener("click", (e) => send("/api/rosmaster/servo", { s1: +$("rm-s1").value, s2: +$("rm-s2").value }, e.target));
   const hold = $("rm-buzz-hold");
   hold.addEventListener("pointerdown", () => { RM.buzzing = true; send("/api/rosmaster/buzzer", { on: true }); });
@@ -501,7 +525,7 @@ function wireKeys() {
     if (e.key === "Escape") {
       // Esc = stop for the page you are on
       if (page === "quadruped" && S.quadruped && !S.quadruped.estop) send("/api/quadruped/estop");
-      if (page === "rosmaster" && S.rosmaster) { RM.armed = false; keys.clear(); send("/api/rosmaster/stop"); }
+      if (page === "rosmaster" && S.rosmaster) { rmDisarm(); send("/api/rosmaster/stop"); }
       if (page === "overview" && (S.quadruped || S.rosmaster)) send("/api/stop_all");
       return;
     }

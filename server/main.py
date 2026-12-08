@@ -9,6 +9,7 @@ import asyncio
 import contextlib
 import os
 import time
+import uuid
 from collections import deque
 from pathlib import Path
 from typing import Any
@@ -118,6 +119,56 @@ async def login(body: Login):
     log("info", "system", f"{body.username} logged in")
     return {"token": token}
 
+
+
+# ---------------------------------------------------------------- ROSMASTER driver lock
+class DriveLock:
+    """Only one dashboard connection may drive the ROSMASTER at a time.
+
+    A browser asks for the lock when you click "Enable driving". Its speed notes are
+    passed to the robot only while it holds the lock. The lock is freed when that
+    person turns driving off, closes the tab, or sends nothing for TIMEOUT_S seconds.
+    Everyone can still watch, use Stop, the buzzer, servos and "move a distance".
+    """
+
+    TIMEOUT_S = 3.0
+
+    def __init__(self) -> None:
+        self.owner: str | None = None
+        self.last = 0.0
+
+    def _expired(self) -> bool:
+        return self.owner is not None and time.monotonic() - self.last > self.TIMEOUT_S
+
+    def holder(self) -> str | None:
+        if self._expired():
+            log("info", "rosmaster", "Driving lock released (driver went quiet)")
+            self.owner = None
+        return self.owner
+
+    def claim(self, conn: str) -> bool:
+        if self.holder() in (None, conn):
+            if self.owner != conn:
+                log("info", "rosmaster", "Driving enabled by one dashboard user; others are view-only for driving")
+            self.owner, self.last = conn, time.monotonic()
+            return True
+        return False
+
+    def touch(self, conn: str) -> bool:
+        if self.holder() == conn:
+            self.last = time.monotonic()
+            return True
+        return False
+
+    def release(self, conn: str) -> bool:
+        if self.owner == conn:
+            self.owner = None
+            log("info", "rosmaster", "Driving lock released")
+            return True
+        return False
+
+
+drive_lock = DriveLock()
 
 # ---------------------------------------------------------------- REST
 class Cmd(BaseModel):
@@ -287,6 +338,7 @@ async def ws(sock: WebSocket):
         return
     await sock.accept()
     last_event = 0
+    conn = uuid.uuid4().hex  # identifies this browser tab for the driving lock
 
     async def push():
         nonlocal last_event
@@ -294,7 +346,9 @@ async def ws(sock: WebSocket):
             new = [e for e in events if e["id"] > last_event]
             if new:
                 last_event = new[-1]["id"]
-            await sock.send_json({"type": "state", "state": state(), "events": new})
+            holder = drive_lock.holder()
+            await sock.send_json({"type": "state", "state": state(), "events": new,
+                                  "rm_drive": {"mine": holder == conn, "locked": holder is not None and holder != conn}})
             await asyncio.sleep(1.0 / PUSH_HZ)
 
     async def recv():
@@ -306,8 +360,14 @@ async def ws(sock: WebSocket):
                 with contextlib.suppress(CommandError, ValueError):
                     if target == "quadruped" and quadruped is not None:
                         await quadruped.velocity(float(msg.get("vx", 0)), float(msg.get("vy", 0)), float(msg.get("wz", 0)))
-                    elif target == "rosmaster" and rosmaster is not None:
+                    elif target == "rosmaster" and rosmaster is not None and drive_lock.touch(conn):
                         await rosmaster.cmd_vel(float(msg.get("vx", 0)), float(msg.get("wz", 0)))
+            elif kind == "rm_claim":
+                await sock.send_json({"type": "rm_claim", "ok": drive_lock.claim(conn)})
+            elif kind == "rm_release":
+                if drive_lock.release(conn) and rosmaster is not None:
+                    with contextlib.suppress(CommandError):
+                        await rosmaster.stop()
             elif kind == "ping":
                 await sock.send_json({"type": "pong", "t": msg.get("t")})
 
@@ -319,6 +379,10 @@ async def ws(sock: WebSocket):
     finally:
         for t in tasks:
             t.cancel()
+        # Tab closed or connection lost while driving: free the lock and stop the robot
+        if drive_lock.release(conn) and rosmaster is not None:
+            with contextlib.suppress(Exception):
+                await rosmaster.stop()
 
 
 # ---------------------------------------------------------------- static UI
