@@ -334,6 +334,9 @@ async def get_events(since: int = 0):
 @app.websocket("/ws")
 async def ws(sock: WebSocket):
     if not auth.verify(sock.query_params.get("token")):
+        # Accept first, then close with 4401: if we close before accepting, the browser only
+        # sees a generic failure (403) and keeps retrying instead of showing the login box.
+        await sock.accept()
         await sock.close(code=4401)
         return
     await sock.accept()
