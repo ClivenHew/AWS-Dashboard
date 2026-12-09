@@ -492,10 +492,13 @@ function drawScan(scan) {
   $("rm-scan-empty").style.display = scan ? "none" : "";
   if (!scan) { $("rm-pts").innerHTML = ""; return; }
   // ROS +x (forward) is drawn upwards, +y (left) to the left.
+  // The SLAM C1 is mounted facing backwards on the ROSMASTER, so its angle 0 points to the rear:
+  // LIDAR_YAW turns the scan 180 degrees so the front of the car is up.
+  const LIDAR_YAW = Math.PI;
   const pts = [];
   scan.ranges.forEach((r, i) => {
     if (!(r > 0) || r > 6.2) return;
-    const a = scan.angle_min + i * scan.angle_increment;
+    const a = scan.angle_min + i * scan.angle_increment + LIDAR_YAW;
     pts.push(`<circle cx="${(-r * Math.sin(a)).toFixed(3)}" cy="${(-r * Math.cos(a)).toFixed(3)}" r="0.04"/>`);
   });
   $("rm-pts").innerHTML = `<g fill="#f08a24">${pts.join("")}</g>`;
